@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --audit-level=high
+      - name: OpenAPI document is up to date
+        run: node server/printOpenapi.ts > /tmp/openapi.json && diff -u docs/openapi.json /tmp/openapi.json
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+        env:
+          CI: "true"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: test-results
+          retention-days: 7
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: dist
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t pipeline-ai:ci .
+      - name: Start the container and check it over HTTP
+        run: |
+          docker run -d --name pai -p 8080:8080 -e ALLOW_SIGNUP=true pipeline-ai:ci
+          for i in $(seq 1 30); do curl -fsS http://localhost:8080/api/v1/health && break; sleep 1; done
+          curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/v1/deals)
+          test "$code" = "401"
+          token=$(curl -fsS -X POST http://localhost:8080/api/v1/auth/signup -H 'Content-Type: application/json' \
+            -d '{"company":"CI Test Co","currency":"EUR","name":"CI Admin","email":"admin@ci.example","password":"ci-only-password-123"}' | sed -E 's/.*"token":"([^"]+)".*/\1/')
+          curl -fsS http://localhost:8080/api/v1/auth/me -H "Authorization: Bearer $token" | grep -q 'CI Test Co'
+          docker restart pai
+          for i in $(seq 1 30); do curl -fsS http://localhost:8080/api/v1/health && break; sleep 1; done
+          curl -fsS http://localhost:8080/api/v1/auth/me -H "Authorization: Bearer $token" | grep -q 'CI Test Co'
+          test "$(docker inspect -f '{{.Config.User}}' pai)" = "node"
+      - if: always()
+        run: docker logs pai || true
+
+  deploy-demo:
+    if: github.ref == 'refs/heads/main'
+    needs: [test, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
