@@ -1,5 +1,7 @@
 # Pipeline AI
 
+[![CI](https://github.com/medamine004/pipeline-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/medamine004/pipeline-ai/actions/workflows/ci.yml) · [Architecture diagram](docs/ARCHITECTURE.md)
+
 A multi-tenant sales CRM for B2B teams: pipelines with custom stages, deals, leads with explainable scoring, tasks and activities, e-mail sequences and follow-up rules, a quarterly forecast against quota, reports and CSV exports, and AI features (deal coach, e-mail drafts and an assistant) that call OpenAI from the server, with metering and a monthly budget.
 
 **[Live demo](https://medamine004.github.io/pipeline-ai/)** · [API reference (OpenAPI 3.1)](docs/openapi.json) · [Architecture](docs/ARCHITECTURE.md)
